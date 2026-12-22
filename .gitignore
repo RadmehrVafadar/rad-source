@@ -1,0 +1,26 @@
+# Personal records, drafts and disposable checkouts
+/ledger/
+/tracker/
+/PRs.md
+/PR-review.md
+/changes.json
+/work/
+/evidence/
+/dist/
+.env
+.env.*
+*.pem
+*.key
+*.log
+*.zip
+*.xlsx
+*.patch
+*.diff
+# Local tools
+__pycache__/
+*.py[cod]
+.venv/
+.ruff_cache/
+.pytest_cache/
+.DS_Store
+Thumbs.db

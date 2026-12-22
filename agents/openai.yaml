@@ -1,0 +1,4 @@
+interface:
+  display_name: "Rad Source"
+  short_description: "Find, verify, and maintain useful open-source fixes"
+  default_prompt: "Use $rad-source to find a high-impact open-source bug, verify that it still needs fixing, and prepare a tested contribution with a before-and-after demo."
