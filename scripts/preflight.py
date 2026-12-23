@@ -97,6 +97,19 @@ def changes(repo, base, tree, where, findings):
     return len(names)
 
 
+def staged_merge(repo, target):
+    # A merge has not moved HEAD yet. Diff its resolution against the incoming
+    # upstream commit, without treating unrelated upstream files as our patch.
+    path = git(repo, "rev-parse", "--git-path", "MERGE_HEAD").rstrip(b"\n")
+    try:
+        parents = (repo / os.fsdecode(path)).read_bytes().splitlines()
+    except FileNotFoundError:
+        return False
+    if parents != [target.encode()]:
+        raise CheckError("Expected a single pending merge parent matching --base.")
+    return True
+
+
 def inspect(args):
     repo = args.repo
     head, target = resolve(repo, "HEAD"), resolve(repo, args.base)
@@ -116,6 +129,9 @@ def inspect(args):
     except UnicodeError:
         raise CheckError("Use a UTF-8 PR body.") from None
     findings = Counter()
+    if args.staged and staged_merge(repo, target):
+        base = target
+        findings["pending: inspect merge parents"] += 1
     scan(draft, "body", findings)
     count = changes(repo, base, tree, "patch", findings)
     if not count:
@@ -152,7 +168,7 @@ def inspect(args):
         ):
             findings["checkout: tracked changes outside the commit"] += 1
     untracked = git(repo, "ls-files", "--others", "--exclude-standard", "-z").count(b"\0")
-    print(f"Upstream {target}\nCommon base {base}\nHead {head}\nTree {tree}")
+    print(f"Upstream {target}\nPatch base {base}\nHead {head}\nTree {tree}")
     print(f"Body SHA256 {hashlib.sha256(draft).hexdigest()}")
     print(
         f"{count} changed files, {len(revs)} outgoing commits, {untracked} untracked files excluded."

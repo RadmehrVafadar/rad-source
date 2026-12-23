@@ -48,6 +48,9 @@ python <skill>/scripts/preflight.py --repo <checkout> --base <base-sha> --tree <
 ```
 
 The first command checks the index and prior branch changes.
+For a pending merge of upstream into the PR branch, set `--base` to the exact incoming commit.
+The helper compares the resolution to that parent so unrelated upstream changes stay out of the proposed diff.
+A different or additional incoming parent requires a separate review and stops this check.
 The second checks the committed result before pushing.
 Compare the displayed body digest as well as the tree, and repeat the review if the draft changed.
 An exit code of 0 means no configured pattern was found.

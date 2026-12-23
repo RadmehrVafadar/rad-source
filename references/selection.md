@@ -22,6 +22,9 @@ If the user favors a particular company, use it as a preference among viable can
    Do not mine private tickets, use leaked material, or contact the reporter without permission.
 3. Read the issue timeline and any linked work.
    Search open, draft, closed and merged PRs by issue number, error text, symbols, workaround, original repository, test paths and affected versions.
+   If the connector offers separate issue and pull request searches, use both.
+   Check the result type before trusting an empty search.
+   An issue without a linked PR can still have a fix under review that only mentions it in the body.
    Inspect commits, release notes, migrations, previews, generator templates and upstream libraries.
    Compare actual diffs and behavior.
    A different title can hide the same fix, while a patch in the same file can miss a repeated or nested case.

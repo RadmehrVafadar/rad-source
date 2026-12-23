@@ -60,4 +60,8 @@ To move your history later, copy that directory separately from the skill.
 
 Run `python -B -m unittest discover -s tests` for the offline test suite.
 Run `python tools/package_skill.py` to build and check a portable ZIP in `dist/`.
-Only the explicitly listed runtime files enter that archive.
+The archive contains only the listed runtime files and the license.
+
+## License
+
+Rad Source is available under the [MIT License](LICENSE).

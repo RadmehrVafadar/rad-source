@@ -61,6 +61,29 @@ class PreflightTests(unittest.TestCase):
         self.stage("file.txt", "different\n")
         self.assertIn("Tree differs", self.check("--staged", "--tree", tree, expected=2))
 
+    def test_staged_upstream_merge_shows_only_the_proposed_changes(self):
+        self.git("commit", "-qm", "Fix behavior")
+        self.git("switch", "-qc", "upstream", self.base)
+        self.stage("unrelated.txt", "ghp_" + "x" * 32 + "\n")
+        self.git("commit", "-qm", "Upstream fixture")
+        upstream = self.git("rev-parse", "HEAD")
+        self.git("switch", "-q", "main")
+        self.git("merge", "--no-commit", "--no-ff", upstream)
+
+        self.assertIn("merge parent", self.check("--staged", expected=2))
+        self.base = upstream
+        self.stage("resolution.txt", "local edit\n")
+        tree = self.git("write-tree")
+        staged = self.check("--staged", expected=1)
+        self.assertIn("inspect merge parents", staged)
+        self.assertIn("2 changed files", staged)
+        self.assertNotIn("access token", staged)
+
+        self.git("commit", "-qm", "Merge upstream")
+        final = self.check("--tree", tree, expected=1)
+        self.assertIn("2 changed files", final)
+        self.assertNotIn("access token", final)
+
     def test_public_profile_link_is_not_a_home_directory(self):
         self.body.write_text(
             "[Source](https://example.org/users/123/author)\n", encoding="utf-8"

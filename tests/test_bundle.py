@@ -66,6 +66,18 @@ class BundleTests(unittest.TestCase):
                 capture_output=True,
             )
 
+    def test_license_is_required_in_the_portable_skill(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp, "checkout")
+            for name in FILES:
+                if name != "LICENSE":
+                    (source / name).parent.mkdir(exist_ok=True, parents=True)
+                    shutil.copyfile(ROOT / name, source / name)
+            output = Path(temp, "skill.zip")
+            with self.assertRaisesRegex(ValueError, "LICENSE"):
+                bundle(source, output)
+            self.assertFalse(output.exists())
+
     def test_no_partial_archive_when_source_is_missing(self):
         with tempfile.TemporaryDirectory() as temp:
             archive = Path(temp, "previous.zip")

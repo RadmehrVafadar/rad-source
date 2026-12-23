@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
+    "LICENSE",
     "SKILL.md",
     "agents/openai.yaml",
     "references/coordination.md",
@@ -22,9 +23,8 @@ FILES = (
 
 def bundle(root, output):
     root = root.resolve()
-    manifest = FILES + (("LICENSE",) if (root / "LICENSE").is_file() else ())
     contents = {}
-    for name in manifest:
+    for name in FILES:
         path = root / name
         if not path.is_file() or path.is_symlink() or path.resolve() != path:
             raise ValueError(f"Invalid skill member: {name}")
