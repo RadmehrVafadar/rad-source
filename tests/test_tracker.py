@@ -3,6 +3,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "tracker.py"
@@ -155,6 +156,37 @@ class TrackerTests(unittest.TestCase):
         self.run_cli("render")
         self.assertEqual(len(self.rows()), 1)
         self.assertNotIn(manual, self.view.read_text(encoding="utf-8"))
+
+    def test_private_export_uses_only_the_validated_snapshot_and_fresh_view(self):
+        self.save(record())
+        fresh = self.view.read_bytes()
+        rows = self.rows()
+        rows[0]["hosted"] = {"pending": 1}
+        self.data.write_text(json.dumps(rows), encoding="utf-8-sig")
+        self.view.write_text("Private scratch notes", encoding="utf-8")
+        (self.root / "notes.txt").write_text("Private scratch notes", encoding="utf-8")
+        original = self.data.read_bytes()
+        target = self.root.parent / "private backup.zip"
+        self.run_cli("export", str(target))
+        with zipfile.ZipFile(target) as archive:
+            self.assertEqual(sorted(archive.namelist()), ["PRs.md", "changes.json"])
+            self.assertEqual(archive.read("changes.json"), original)
+            self.assertEqual(archive.read("PRs.md"), fresh)
+        self.assertEqual(self.data.read_bytes(), original)
+        self.assertEqual(self.view.read_text(encoding="utf-8"), "Private scratch notes")
+        if sys.platform != "win32":
+            self.assertEqual(target.stat().st_mode & 0o077, 0)
+
+    def test_export_refuses_clobbering_and_invalid_inputs(self):
+        existing = self.root / "old.zip"
+        existing.write_bytes(b"old")
+        self.run_cli("export", str(existing), ok=False)
+        self.assertEqual(existing.read_bytes(), b"old")
+        self.run_cli("export", str(self.root / "bad.txt"), ok=False)
+        new = self.root / "new.zip"
+        self.data.write_text(json.dumps([record(), record()]), encoding="utf-8")
+        self.run_cli("export", str(new), ok=False)
+        self.assertFalse(new.exists())
 
     def test_reject_duplicate_existing_entries(self):
         self.data.write_text(json.dumps([record(), record()]), encoding="utf-8")

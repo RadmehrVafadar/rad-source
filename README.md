@@ -47,7 +47,14 @@ python scripts/tracker.py --root "$HOME/my-contributions" queue
 ```
 
 Open `PRs.md` in that directory on your phone.
-To move your history later, copy that directory separately from the skill.
+To move your records, [export a private copy](references/tracking.md#transfer-a-private-copy).
+
+```sh
+python scripts/tracker.py --root "$HOME/my-contributions" export "$HOME/my-contributions.zip"
+```
+
+This unencrypted ZIP contains your ledger and a fresh phone view.
+Keep it separate from the public skill.
 
 ## Docs
 

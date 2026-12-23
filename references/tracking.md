@@ -21,7 +21,25 @@ The ledger has two files.
 Times are UTC.
 The queue prints each open or draft PR's URL, last known head, check time and state, oldest observation first.
 It makes no network calls.
-To transfer the tracker, copy the directory privately to the new workspace.
+
+## Transfer a private copy
+
+Use an existing private directory outside the skill and project checkouts.
+Choose a new filename for each snapshot.
+
+```sh
+python scripts/tracker.py --root ../my-contributions export ../private-backup.zip
+```
+
+The export contains just the original `changes.json` and a fresh `PRs.md` generated from that same snapshot.
+It keeps every field in the ledger, including metadata from other tools.
+It does not copy a custom phone view, scratch notes, screenshots or the rest of the folder.
+The command refuses to overwrite an existing archive.
+
+This ZIP is unencrypted.
+Transfer it privately and never attach it to a contribution or include it in the public skill.
+To restore, extract both files into a new private directory and run `queue` there with the corresponding `--root`.
+Copy any custom reports separately if you need them.
 
 ## Record only after verifying publication
 

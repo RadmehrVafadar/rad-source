@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import tempfile
+import zipfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -106,8 +107,8 @@ def validate(row):
     return row
 
 
-def read_rows(path):
-    rows = json.loads(path.read_text(encoding="utf-8-sig"))
+def parse_rows(payload):
+    rows = json.loads(payload.decode("utf-8-sig"))
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
         raise ValueError("Expected an array of records")
     seen = set()
@@ -117,6 +118,10 @@ def read_rows(path):
             raise ValueError("Duplicate PR in ledger")
         seen.add(key)
     return rows
+
+
+def read_rows(path):
+    return parse_rows(path.read_bytes())
 
 
 def apply(rows, patch):
@@ -195,6 +200,35 @@ def render(rows):
     return "\n".join(out + [MARKER, ""])
 
 
+def export_private(data, target):
+    if target.suffix.lower() != ".zip":
+        raise ValueError("Choose a new private .zip file")
+    if target.resolve().is_relative_to(Path(__file__).resolve().parents[1]):
+        raise ValueError("Keep private exports outside the skill folder")
+    if data.is_symlink() or not data.is_file():
+        raise ValueError("Expected a regular changes.json file")
+
+    # One snapshot keeps both members in sync, even during a ledger update.
+    payload = data.read_bytes()
+    rows = parse_rows(payload)
+    files = {"changes.json": payload, "PRs.md": render(rows).encode("utf-8")}
+    fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+    try:
+        with os.fdopen(fd, "w+b") as stream:
+            with zipfile.ZipFile(stream, "w") as archive:
+                for name, content in files.items():
+                    archive.writestr(zipfile.ZipInfo(name), content, zipfile.ZIP_DEFLATED)
+            with zipfile.ZipFile(stream) as check:
+                if check.namelist() != list(files) or any(
+                    check.read(name) != content for name, content in files.items()
+                ):
+                    raise ValueError("Private export verification failed")
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    print(f"Verified {len(rows)} PRs in a private, unencrypted ZIP")
+
+
 def atomic_write(path, text):
     fd, name = tempfile.mkstemp(prefix=".rad-", dir=path.parent)
     try:
@@ -229,6 +263,8 @@ def main(argv=None):
     record = sub.add_parser("record", help="Insert or update one PR by canonical URL")
     record.add_argument("input", help="UTF-8 JSON file, or - for stdin")
     sub.add_parser("render", help="Rebuild PRs.md from changes.json")
+    export = sub.add_parser("export", help="Copy the ledger and a fresh view to a private ZIP")
+    export.add_argument("output", type=Path, help="New .zip path outside the skill folder")
     sub.add_parser(
         "queue", help="List unmerged URLs and last checked heads, oldest check first"
     )
@@ -243,6 +279,9 @@ def main(argv=None):
         return
     if root.is_relative_to(Path(__file__).resolve().parents[1]):
         raise ValueError("Choose a private ledger outside the skill folder")
+    if args.command == "export":
+        export_private(data, args.output.expanduser())
+        return
     if args.command == "init":
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
     with writer(root):
