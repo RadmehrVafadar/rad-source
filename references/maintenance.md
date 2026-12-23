@@ -18,6 +18,8 @@
    A force-push can leave a thread outdated while the bug survives.
    Read both the current code and the thread.
 4. Examine the first meaningful failure in the underlying job on this revision.
+   If the log tail only shows a test count or stack trace, inspect the full job around the first failed case.
+   A suite can count a runtime download timeout as a failed test before that case reaches the code.
    Group dependent failures by root cause.
    Confirm whether the workflow ever started, and whether a newer run superseded the failure.
    Separate passed, skipped, cancelled, neutral, pending, action-required and failing checks.

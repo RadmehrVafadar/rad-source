@@ -123,8 +123,11 @@ No unsolicited pings, mass comments, engagement tactics, social posts or automat
    Do not merge the PR into the upstream project without separate authority.
 4. Verify the new commit's tree and message, then push only the intended ref.
    Read back the PR URL, head, base, diff, body, demo visibility and actual hosted status.
-   If a push, PR creation or edit returned an ambiguous result, read back first.
-   Reuse the existing PR instead of creating a duplicate.
+   After an interruption, check for an active operation and compare the remote ref, PR or issue and local ledger with the intended result.
+   A missing response can mean the change succeeded.
+   Complete missing local records when the remote write landed.
+   Retry a write only after confirming it had no effect and is no longer in flight.
+   If either check is inconclusive, leave that write pending and report the uncertainty.
    Save the current state in the [ledger](tracking.md).
 
 Follow [GitHub's acceptable use policy](https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies#4-spam-and-inauthentic-activity-on-github) and [API guidance](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api).

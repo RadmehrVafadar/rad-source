@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -26,6 +27,17 @@ SENSITIVE = re.compile(
     rb"credentials(?:\.json)?|changes\.json|PRs\.md|PR-review\.md|[^/]+\.(?:pem|key|pfx|p12|log|sqlite|db|zip))$"
 )
 MEDIA = re.compile(rb"(?i)\.(?:png|gif|jpe?g|webp|svg|webm|mov|mp4|pdf|xlsx|ipynb)$")
+
+
+# Hints for a human reader, including files omitted from a sparse checkout.
+GUIDANCE = re.compile(
+    rb"(?i)(?:^|/)(?:(?:agents|claude|gemini|copilot-instructions|contributing|"
+    rb"code[-_]of[-_]conduct|security|cla|dco|contributor[-_]license[-_]agreement|"
+    rb"ai(?:[-_](?:usage|policy|guidelines|contributions?))?|pull_request_template|"
+    rb"issue_template)(?:\.(?:md|markdown|rst|txt))?|"
+    rb"(?:pull_request_template|issue_template)/[^/]+\.(?:md|ya?ml)|"
+    rb"[^/]+\.instructions\.md|\.(?:github|agents|claude)/skills/.+/skill\.md)\Z"
+)
 
 
 class CheckError(Exception):
@@ -111,6 +123,22 @@ def staged_merge(repo, target):
     if parents != [target.encode()]:
         raise CheckError("Expected a single pending merge parent matching --base.")
     return True
+
+
+def list_guidance(repo, ref):
+    target = resolve(repo, ref)
+    raw = git(repo, "ls-tree", "-r", "-z", "--name-only", "--full-tree", target)
+    paths = [path for path in raw.split(b"\0") if GUIDANCE.search(path)]
+    print(f"Upstream {target}")
+    print(f"{len(paths)} candidate files. Check project and organization policies separately.")
+    for path in paths:
+        findings = Counter()
+        scan(path, "path", findings)
+        if findings:
+            print("[sensitive path withheld, inspect the tree locally]")
+        else:
+            print(json.dumps(path.decode("utf-8", errors="surrogateescape")))
+    return 0
 
 
 def review_draft(args, findings):
@@ -224,7 +252,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, help="Trusted Git checkout")
     parser.add_argument("--base", help="Fetched upstream revision, preferably a full SHA")
-    parser.add_argument("--body", required=True, type=Path, help="Local Markdown draft")
+    parser.add_argument(
+        "--guidance", action="store_true", help="List possible policy files at --base"
+    )
+    parser.add_argument("--body", type=Path, help="Local Markdown draft")
     parser.add_argument("--title-file", type=Path, help="File with one UTF-8 title line")
     parser.add_argument("--draft-sha256", help="Check the previously reviewed title and body")
     parser.add_argument("--text-only", action="store_true", help="Review only an issue draft")
@@ -235,12 +266,28 @@ def main(argv=None):
         "--tree", help="Fail if the candidate differs from this reviewed Git tree"
     )
     args = parser.parse_args(argv)
-    if args.text_only:
+    if args.guidance:
+        if not args.repo or not args.base:
+            parser.error("Supply --repo and --base to list guidance")
+        if (
+            args.body
+            or args.title_file
+            or args.draft_sha256 is not None
+            or args.staged
+            or args.tree is not None
+            or args.text_only
+        ):
+            parser.error("--guidance cannot be combined with draft or patch checks")
+    elif not args.body:
+        parser.error("Supply --body for a draft or patch check")
+    elif args.text_only:
         if args.repo or args.base is not None or args.staged or args.tree is not None:
             parser.error("--text-only does not accept Git options")
     elif not args.repo or not args.base:
         parser.error("Supply --repo and --base for a Git review")
     try:
+        if args.guidance:
+            return list_guidance(args.repo, args.base)
         return inspect(args)
     except (CheckError, OSError) as exc:
         print(

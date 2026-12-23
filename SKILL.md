@@ -44,6 +44,7 @@ Never import another contributor's approvals or personal details from examples.
 ## One contribution at a time
 
 1. Record a one-sentence case for the change, a source, the tested base and the closest competing work.
+   Check the [upstream tree for project rules](references/selection.md#find-guidance-outside-a-sparse-checkout), including any missing from a sparse checkout.
    Pass on obsolete, claimed, policy-blocked, or already solved cases unless there is a distinct demonstrable gap.
 2. Review [build inputs and isolation](references/verification.md#before-installing-or-running-anything) before installing dependencies or executing project code.
    Capture the failing behavior before editing production code.

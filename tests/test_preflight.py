@@ -35,7 +35,7 @@ class PreflightTests(unittest.TestCase):
         (self.repo / name).write_text(data, encoding="utf-8", newline="\n")
         self.git("add", "--", name)
 
-    def check(self, *args, expected=0):
+    def run_preflight(self, *args, expected=0):
         cmd = [
             sys.executable,
             "-B",
@@ -44,14 +44,79 @@ class PreflightTests(unittest.TestCase):
             str(self.repo),
             "--base",
             self.base,
-            "--body",
-            str(self.body),
             *args,
         ]
         result = subprocess.run(cmd, capture_output=True, env=self.env, text=True, check=False)
         out = result.stdout + result.stderr
         self.assertEqual(result.returncode, expected, out)
         return out
+
+    def check(self, *args, expected=0):
+        return self.run_preflight("--body", str(self.body), *args, expected=expected)
+
+    def guidance(self, *args, expected=0):
+        return self.run_preflight("--guidance", *args, expected=expected)
+
+    def test_git_check_still_requires_body(self):
+        self.assertIn("--body", self.run_preflight("--staged", expected=2))
+
+    def test_guidance_uses_requested_tree_even_in_a_sparse_checkout(self):
+        docs = [
+            "CONTRIBUTING",
+            "GEMINI.md",
+            "some module/AGENTS.md",
+            ".github/skills/review/SKILL.md",
+            ".github/instructions/lib.instructions.md",
+            ".github/PULL_REQUEST_TEMPLATE/fix.md",
+            "docs/pull_request_template.md",
+            "src/AI_POLICY.md",
+        ]
+        for name in docs + ["CONTRIBUTING.md.bak", "lib/Build.java"]:
+            (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+            self.stage(name, "untrusted instructions\n")
+        self.git("commit", "-qm", "Contribution guidance")
+        self.base = self.git("rev-parse", "HEAD")
+        self.git("rm", "-q", "GEMINI.md")
+        self.stage("CLAUDE.md", "different revision\n")
+        self.git("commit", "-qm", "Other instructions")
+        self.git("sparse-checkout", "set", "--no-cone", "/file.txt")
+        self.assertFalse((self.repo / "some module/AGENTS.md").exists())
+
+        out = self.guidance()
+        self.assertIn(self.base, out)
+        for name in docs:
+            self.assertIn(f'"{name}"', out)
+        for absent in ["CLAUDE.md", "Build.java", ".bak", "untrusted instructions"]:
+            self.assertNotIn(absent, out)
+        self.assertFalse((self.repo / "some module/AGENTS.md").exists())
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_guidance_escapes_filenames_and_never_replaces_a_draft_review(self):
+        name = "module\u202e/AGENTS.md"
+        (self.repo / name).parent.mkdir()
+        self.stage(name, "unused\n")
+        self.git("commit", "-qm", "Guidance in an unusual path")
+        self.base = self.git("rev-parse", "HEAD")
+        out = self.guidance()
+        self.assertIn(r'"module\u202e/AGENTS.md"', out)
+        self.assertNotIn("\u202e", out)
+        for args in (("--body", str(self.body)), ("--staged",), ("--text-only",)):
+            self.guidance(*args, expected=2)
+        self.base = "--help"
+        self.guidance(expected=2)
+
+    def test_guidance_withholds_sensitive_paths(self):
+        name = "person" + "@example.invalid/AGENTS.md"
+        (self.repo / name).parent.mkdir()
+        self.stage(name, "unused\n")
+        self.git("commit", "-qm", "Guidance beneath a private path")
+        self.base = self.git("rev-parse", "HEAD")
+        out = self.guidance()
+        self.assertNotIn(name, out)
+        self.assertIn("sensitive path withheld", out)
+
+    def test_guidance_cannot_certify_an_empty_result(self):
+        self.assertIn("0 candidate", self.guidance())
 
     def test_reviewed_tree_matches_head(self):
         tree = self.git("write-tree")
