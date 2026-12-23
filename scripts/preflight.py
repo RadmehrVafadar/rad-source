@@ -73,16 +73,25 @@ def scan(data, where, findings):
             findings[f"{where}: {label}"] += 1
 
 
-def changes(repo, base, tree, where, findings):
+def changes(repo, base, tree, where, findings, expected_paths=None):
     args = (
         "diff",
         "--no-ext-diff",
         "--no-textconv",
         "--no-renames",
+        "--no-relative",
         "--ignore-submodules=none",
     )
     raw = git(repo, *args, "--name-only", "-z", base, tree, "--")
     names = [name for name in raw.split(b"\0") if name]
+    if expected_paths:
+        expected = set(map(os.fsencode, expected_paths))
+        actual = set(names)
+        if actual != expected:
+            raise CheckError(
+                f"Patch paths differ from --expect-path ({len(expected - actual)} missing, "
+                f"{len(actual - expected)} unexpected)."
+            )
     for path in names:
         scan(path, where, findings)
         if SENSITIVE.search(path):
@@ -176,7 +185,9 @@ def review_draft(args, findings):
 
 
 def review_git(args, findings):
-    repo = args.repo
+    # A subdirectory can hide untracked files and narrow diffs with diff.relative.
+    root = git(args.repo, "rev-parse", "--show-toplevel").removesuffix(b"\n")
+    repo = Path(os.fsdecode(root))
     head, target = resolve(repo, "HEAD"), resolve(repo, args.base)
     base = git(repo, "merge-base", head, target).strip().decode()
     tree = (
@@ -189,7 +200,7 @@ def review_git(args, findings):
     if args.staged and staged_merge(repo, target):
         base = target
         findings["pending: inspect merge parents"] += 1
-    count = changes(repo, base, tree, "patch", findings)
+    count = changes(repo, base, tree, "patch", findings, args.expect_path)
     if not count:
         raise CheckError("The candidate has no changes from the common base.")
     git(repo, "diff", "--no-ext-diff", "--no-textconv", "--check", base, tree, "--")
@@ -265,7 +276,14 @@ def main(argv=None):
     parser.add_argument(
         "--tree", help="Fail if the candidate differs from this reviewed Git tree"
     )
+    parser.add_argument(
+        "--expect-path",
+        action="append",
+        metavar="PATH",
+        help="Require exactly these changed paths (repeat per repository-relative path)",
+    )
     args = parser.parse_args(argv)
+    patch_options = args.staged or args.tree is not None or args.expect_path is not None
     if args.guidance:
         if not args.repo or not args.base:
             parser.error("Supply --repo and --base to list guidance")
@@ -273,15 +291,14 @@ def main(argv=None):
             args.body
             or args.title_file
             or args.draft_sha256 is not None
-            or args.staged
-            or args.tree is not None
+            or patch_options
             or args.text_only
         ):
             parser.error("--guidance cannot be combined with draft or patch checks")
     elif not args.body:
         parser.error("Supply --body for a draft or patch check")
     elif args.text_only:
-        if args.repo or args.base is not None or args.staged or args.tree is not None:
+        if args.repo or args.base is not None or patch_options:
             parser.error("--text-only does not accept Git options")
     elif not args.repo or not args.base:
         parser.error("Supply --repo and --base for a Git review")

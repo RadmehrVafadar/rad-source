@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "preflight.py"
+PYTHON = (sys.executable, "-I", "-S", "-B")
 
 
 class PreflightTests(unittest.TestCase):
@@ -37,8 +38,7 @@ class PreflightTests(unittest.TestCase):
 
     def run_preflight(self, *args, expected=0):
         cmd = [
-            sys.executable,
-            "-B",
+            *PYTHON,
             str(SCRIPT),
             "--repo",
             str(self.repo),
@@ -118,6 +118,88 @@ class PreflightTests(unittest.TestCase):
     def test_guidance_cannot_certify_an_empty_result(self):
         self.assertIn("0 candidate", self.guidance())
 
+    def test_guidance_rejects_expected_paths(self):
+        out = self.guidance("--expect-path", "private.txt", expected=2)
+        self.assertIn("--guidance cannot be combined", out)
+        self.assertNotIn("private.txt", out)
+
+    def test_expected_paths_catch_a_partial_sparse_add(self):
+        self.git("sparse-checkout", "set", "--no-cone", "/file.txt")
+        note = "notes/private.md"
+        (self.repo / "notes").mkdir()
+        (self.repo / note).write_text("Release note\n", encoding="utf-8", newline="\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.git("add", "--", note)
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "file.txt")
+        self.assertIn("1 untracked", self.check("--staged"))
+
+        args = ("--staged", "--expect-path", note, "--expect-path", "file.txt")
+        out = self.check(*args, expected=2)
+        self.assertIn("1 missing, 0 unexpected", out)
+        self.assertNotIn(note, out)
+        self.git("add", "--sparse", "--", note)
+        self.check(*args)
+
+    def test_expected_paths_reject_extras_and_same_size_substitutions(self):
+        self.stage("private.txt", "unrelated\n")
+        args = ("--staged", "--expect-path", "file.txt")
+        out = self.check(*args, expected=2)
+        self.assertIn("0 missing, 1 unexpected", out)
+        self.assertNotIn("private.txt", out)
+        out = self.check(*args, "--expect-path", "absent.txt", expected=2)
+        self.assertIn("1 missing, 1 unexpected", out)
+        self.assertNotIn("private.txt", out)
+        self.assertNotIn("absent.txt", out)
+
+    def test_expected_paths_use_the_whole_tree_with_relative_diffs(self):
+        self.git("config", "diff.relative", "true")
+        (self.repo / "docs").mkdir()
+        self.stage("docs/file.txt", "another file\n")
+        self.repo /= "docs"
+        out = self.check("--staged", "--expect-path", "file.txt", expected=2)
+        self.assertIn("0 missing, 1 unexpected", out)
+
+    def test_subdirectory_review_checks_files_removed_in_later_commits(self):
+        self.git("config", "diff.relative", "true")
+        (self.repo / "docs").mkdir()
+        self.stage("docs/note.md", "Example\n")
+        self.stage(".env", "dummy\n")
+        self.git("commit", "-qm", "Add note and local file")
+        self.git("rm", "-q", ".env")
+        self.git("commit", "-qm", "Remove local file")
+        (self.repo / "scratch.md").touch()
+        self.repo /= "docs"
+
+        out = self.check(
+            "--expect-path", "file.txt", "--expect-path", "docs/note.md", expected=1
+        )
+        self.assertIn("history: sensitive filename", out)
+        self.assertIn("1 untracked", out)
+        self.assertNotIn(".env", out)
+
+    def test_subdirectory_review_checks_whitespace_outside_current_directory(self):
+        self.git("config", "diff.relative", "true")
+        (self.repo / "docs").mkdir()
+        self.stage("docs/note.md", "Example\n")
+        self.stage("file.txt", "extra space \n")
+        self.repo /= "docs"
+        self.assertIn("Git diff --check failed", self.check("--staged", expected=2))
+
+    def test_expected_paths_cover_both_sides_of_a_rename_and_prior_commits(self):
+        self.git("restore", "--staged", "--worktree", "--", "file.txt")
+        name = "-new file [1] + λ.txt"
+        self.git("mv", "--", "file.txt", name)
+        self.git("commit", "-qm", "Rename")
+        self.stage("more.txt", "follow-up\n")
+        partial = (f"--expect-path={name}", "--expect-path", "more.txt")
+        out = self.check("--staged", *partial, expected=2)
+        self.assertIn("0 missing, 1 unexpected", out)
+        args = (*partial, "--expect-path", "file.txt")
+        self.check("--staged", *args)
+        self.git("commit", "-qm", "Follow up")
+        self.assertIn("0 missing, 1 unexpected", self.check(*partial, expected=2))
+        self.check(*args)
+
     def test_reviewed_tree_matches_head(self):
         tree = self.git("write-tree")
         self.assertIn(tree, self.check("--staged"))
@@ -187,8 +269,9 @@ class PreflightTests(unittest.TestCase):
         title = self.body.with_name("title.txt")
         title.write_text("Explain a defect", encoding="utf-8")
         args = ["--text-only", "--title-file", str(title)]
+        cmd = [*PYTHON, str(SCRIPT), "--body", str(self.body), *args]
         result = subprocess.run(
-            [sys.executable, "-B", str(SCRIPT), "--body", str(self.body), *args],
+            cmd,
             cwd=self.body.parent,
             capture_output=True,
             env=self.env,
@@ -197,6 +280,17 @@ class PreflightTests(unittest.TestCase):
         )
         self.assertIn("Draft SHA256", result.stdout)
         self.assertIn("No Git changes checked", result.stdout)
+        result = subprocess.run(
+            [*cmd, "--expect-path", "private.txt"],
+            cwd=self.body.parent,
+            capture_output=True,
+            env=self.env,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--text-only does not accept Git options", result.stderr)
+        self.assertNotIn("private.txt", result.stderr)
         self.check(*args, expected=2)
         self.check(*args, "--tree", self.git("write-tree"), expected=2)
 

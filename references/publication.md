@@ -43,6 +43,7 @@ Prepare a private UTF-8 title file and Markdown body outside the checkout.
 Keep the title on one line.
 The helper ignores a single final LF or CRLF in the title file and keeps every byte of the body.
 Run it from a trusted location with the actual upstream commit.
+Patch, history and worktree checks cover the whole checkout even if `--repo` points to a subdirectory.
 
 ```sh
 python <skill>/scripts/preflight.py --repo <checkout> --base <base-sha> --staged --title-file <title.txt> --body <draft.md>
@@ -53,6 +54,13 @@ The first command checks the index and prior branch changes.
 For a pending merge of upstream into the PR branch, set `--base` to the exact incoming commit.
 The helper compares the resolution to that parent so unrelated upstream changes stay out of the proposed diff.
 A different or additional incoming parent stops this check.
+
+When you know the complete file list, add `--expect-path src/parser.py --expect-path "notes/parser fix.md"` to both commands.
+Use literal paths from the repository root with forward slashes and include both names of a rename.
+For a leading dash, use `--expect-path=-note.md`.
+The helper checks the entire patch against that list and reports only missing and unexpected counts on a mismatch.
+A failed `git add` can still stage some files in a sparse checkout.
+Inspect the index locally, then use `git add --sparse -- "notes/parser fix.md"` for a reviewed file outside the sparse patterns and rerun the check.
 
 Have the reviewer read the actual files, diff and outgoing metadata.
 Save the reviewed `Tree` and `Draft SHA256` from the first run.

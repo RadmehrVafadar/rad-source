@@ -10,6 +10,8 @@
    For missing dependencies, separate download from execution where possible.
    Check publisher, origin and integrity against a trusted lockfile or release before enabling scripts.
    Local checksums alone cannot establish provenance.
+   Check whether the test command can reinstall dependencies or run setup hooks.
+   Set the package manager to stop on stale dependencies and verify its effective offline settings before running tests.
 3. Use disposable storage, synthetic fixtures and a clean environment without credentials.
    Protect existing work and keep diagnostics and caches outside the patch.
    For untrusted code use an isolated environment without host secrets, writable personal mounts or a host control socket.
