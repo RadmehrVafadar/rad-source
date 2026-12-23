@@ -39,6 +39,19 @@
 | Blocked or inaccessible build | Check whether jobs started, whether the provider needs input and which records are visible | Report what remains unverified. Local tests are separate evidence. |
 | Merged, closed or superseded | Confirm the actual result, date and replacement if any | Preserve the original opening time and submission record. Respect closure. |
 
+## Check an update from both starting points
+
+For a follow-up commit, check the proposed tree against the published PR head to isolate the update.
+Then check it against the upstream base to see the complete change a maintainer will review.
+Use the same reviewed title and body for both checks and adjust the expected file list for each comparison.
+If a review addresses a behavior outside the patch, try the same example on upstream before expanding the scope.
+
+Read the branch, head, base and description again before publishing.
+Stop if another edit appeared.
+After a push, confirm the new head before editing the description.
+Read both back and check any fresh review on the new revision.
+An automated reviewer can leave an earlier thread open or raise a different case at the same line.
+
 ## Patterns from live reviews
 
 - A dependency download returned HTTP 429 during publication.

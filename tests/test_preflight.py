@@ -1,3 +1,4 @@
+import hashlib
 import os
 import subprocess
 import sys
@@ -56,6 +57,77 @@ class PreflightTests(unittest.TestCase):
 
     def guidance(self, *args, expected=0):
         return self.run_preflight("--guidance", *args, expected=expected)
+
+    def test_reviewed_message_survives_commit_and_rejects_a_trailer(self):
+        message = self.body.with_name("commit.txt")
+        raw = "Preserve the edit\n\nReview a non-ASCII example, café.\n".encode()
+        message.write_bytes(raw)
+        digest = hashlib.sha256(raw).hexdigest()
+        stage = ("--staged", "--message-file", str(message))
+        check = ("--message-sha256", digest)
+        self.assertIn(f"Message SHA256 {digest}", self.check(*stage))
+        self.assertIn(f"Message SHA256 {digest}", self.check(*stage, *check))
+        self.git("commit", "-q", "--cleanup=verbatim", "-F", str(message))
+        self.assertIn(f"Message SHA256 {digest}", self.check(*check))
+        message.write_bytes(raw + b"\nReviewed-by: Unapproved trailer\n")
+        self.git("commit", "-q", "--amend", "--cleanup=verbatim", "-F", str(message))
+        out = self.check(*check, expected=2)
+        self.assertIn("message differs", out)
+        self.assertNotIn("Unapproved trailer", out)
+
+    def test_message_is_checked_before_commit_without_echoing_its_contents(self):
+        message = self.body.with_name("commit.txt")
+        stage = ("--staged", "--message-file", str(message))
+        sample = "unit" + "@example.invalid"
+        message.write_text("Example\n\n" + sample, encoding="utf-8")
+        out = self.check(*stage, expected=1)
+        self.assertIn("commit message: email in content", out)
+        self.assertNotIn(sample, out)
+        for raw in (b" ", b"subject\0text", b"\xff"):
+            message.write_bytes(raw)
+            self.assertIn("UTF-8", self.check(*stage, expected=2))
+        message.write_bytes(b"An edited subject\n")
+        self.assertIn(
+            "message differs", self.check(*stage, "--message-sha256", "0" * 64, expected=2)
+        )
+
+    def test_message_review_requires_the_correct_source(self):
+        flag = ("--message-sha256", "0" * 64)
+        self.assertIn("--message-file", self.check("--staged", *flag, expected=2))
+        self.assertIn("--staged", self.check("--message-file", str(self.body), expected=2))
+        self.assertIn("--guidance", self.guidance(*flag, expected=2))
+        self.assertIn("--text-only", self.check("--text-only", *flag, expected=2))
+        self.assertIn(
+            "64 hexadecimal",
+            self.check(
+                "--staged",
+                "--message-file",
+                str(self.body),
+                "--message-sha256",
+                "bad",
+                expected=2,
+            ),
+        )
+
+    def test_message_matches_the_commit_to_push_even_with_local_replacements(self):
+        self.git("commit", "-qm", "Published bytes")
+        original = self.git("rev-parse", "HEAD")
+        self.git("commit", "--amend", "-qm", "Private view")
+        replacement = self.git("rev-parse", "HEAD")
+        self.git("switch", "--detach", "-q", original)
+        self.git("replace", original, replacement)
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "Private view")
+        digest = hashlib.sha256(b"Published bytes\n").hexdigest()
+        self.assertIn(f"Message SHA256 {digest}", self.check("--message-sha256", digest))
+
+    def test_message_check_uses_the_outgoing_head_only(self):
+        self.git("commit", "-qm", "First")
+        self.stage("another.txt", "second\n")
+        self.git("commit", "-qm", "Second")
+        first = hashlib.sha256(b"First\n").hexdigest()
+        last = hashlib.sha256(b"Second\n").hexdigest()
+        self.assertIn("message differs", self.check("--message-sha256", first, expected=2))
+        self.assertIn("2 outgoing commits", self.check("--message-sha256", last))
 
     def test_git_check_still_requires_body(self):
         self.assertIn("--body", self.run_preflight("--staged", expected=2))

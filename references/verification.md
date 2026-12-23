@@ -22,6 +22,18 @@
    Stop a suspect step and preserve minimal redacted evidence.
    Continue safe independent work while investigating.
 
+## Reuse pinned inputs in a sparse checkout
+
+List the paths and object IDs in the pinned tree before expanding the checkout.
+Check for missing blobs with lazy fetching disabled.
+Reuse a file from another checkout only if its Git blob ID matches, and check the file mode and path before writing.
+A dependency can have the right name and different bytes in an earlier checkout.
+
+If a partial clone reports a bad revision, check the command result, active operations and local objects before retrying.
+After confirming the pinned blobs are still missing, a fetch of those exact object IDs with `-c fetch.negotiationAlgorithm=noop` can avoid negotiating incomplete local history.
+Keep normal transport and integrity checks in place.
+Recheck every fetched ID and the working tree before running tests.
+
 ## Make the failure observable
 
 Pin the target commit, runtime, dependency versions, input and command.

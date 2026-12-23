@@ -69,6 +69,21 @@ Compare the actual outgoing payload with the reviewed text again before sending.
 Any change requires a fresh review.
 Without a title file, the older body-only check cannot verify a complete draft.
 
+If a project requires a commit template, put the exact UTF-8 message in a file outside the checkout.
+Include the intended final newline and review the full file before committing.
+
+1. Add `--message-file <message.txt>` to the staged check and record `Message SHA256` with the tree and draft digests.
+2. Add `--message-sha256 <reviewed-message-digest>` to repeat the staged check against the same bytes.
+   Use the reviewed message for the authorized commit.
+3. Pass `--message-sha256 <reviewed-message-digest>` without `--staged` or `--message-file` to the committed check.
+   It reads the outgoing HEAD commit directly.
+   An added trailer, changed line ending or extra newline fails even if the tree is unchanged.
+
+Git checks ignore local replacement objects so the reviewer sees the history that would be pushed.
+The message digest covers only the latest commit text.
+The scanner still checks earlier outgoing messages.
+Review each commit's identity and any required trailers separately.
+
 For an authorized issue report, check the text separately.
 Repeat with the reviewed `--draft-sha256` before filing.
 This mode rejects Git options so it cannot silently skip a requested patch check.

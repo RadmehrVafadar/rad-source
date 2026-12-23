@@ -46,7 +46,13 @@ class CheckError(Exception):
 
 def git(repo, *args):
     cmd = ["git", "--no-pager", "-c", "core.fsmonitor=false", "-C", str(repo), *args]
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1"}
+    # A push sends the original objects, even if a local replacement changes Git's view.
+    env = {
+        **os.environ,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_NO_LAZY_FETCH": "1",
+        "GIT_NO_REPLACE_OBJECTS": "1",
+    }
     result = subprocess.run(cmd, capture_output=True, env=env, check=False)
     if result.returncode:
         if "--check" in args:
@@ -184,6 +190,22 @@ def review_draft(args, findings):
     print(f"Draft SHA256 {digest}")
 
 
+def review_message(message, expected):
+    if not message.strip() or b"\0" in message:
+        raise CheckError("Use a nonempty UTF-8 commit message.")
+    try:
+        message.decode("utf-8")
+    except UnicodeError:
+        raise CheckError("Use a UTF-8 commit message.") from None
+    digest = hashlib.sha256(message).hexdigest()
+    if expected is not None:
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
+            raise CheckError("Expected 64 hexadecimal digits for the reviewed commit message.")
+        if digest != expected.lower():
+            raise CheckError("Commit message differs from the reviewed bytes.")
+    print(f"Message SHA256 {digest}")
+
+
 def review_git(args, findings):
     # A subdirectory can hide untracked files and narrow diffs with diff.relative.
     root = git(args.repo, "rev-parse", "--show-toplevel").removesuffix(b"\n")
@@ -204,8 +226,20 @@ def review_git(args, findings):
     if not count:
         raise CheckError("The candidate has no changes from the common base.")
     git(repo, "diff", "--no-ext-diff", "--no-textconv", "--check", base, tree, "--")
+    if args.message_file:
+        planned = args.message_file.read_bytes()
+        scan(planned, "commit message", findings)
+        review_message(planned, args.message_sha256)
     # Inspect intermediate commits too. A later deletion does not erase a secret.
     revs = git(repo, "rev-list", "--reverse", f"{target}..{head}").splitlines()
+    if not args.staged and args.message_sha256 is not None:
+        if head.encode() not in revs:
+            raise CheckError("No outgoing HEAD message to verify.")
+        # Pretty formats can re-encode text and add a trailing newline.
+        _, separator, raw = git(repo, "cat-file", "commit", head).partition(b"\n\n")
+        if not separator:
+            raise CheckError("Cannot read the outgoing commit message.")
+        review_message(raw, args.message_sha256)
     for rev in revs:
         commit = rev.decode()
         message = git(repo, "show", "-s", "--format=%B", commit)
@@ -269,6 +303,12 @@ def main(argv=None):
     parser.add_argument("--body", type=Path, help="Local Markdown draft")
     parser.add_argument("--title-file", type=Path, help="File with one UTF-8 title line")
     parser.add_argument("--draft-sha256", help="Check the previously reviewed title and body")
+    parser.add_argument(
+        "--message-file", type=Path, help="Review a planned commit message with --staged"
+    )
+    parser.add_argument(
+        "--message-sha256", help="Match the exact bytes of the planned message or outgoing HEAD"
+    )
     parser.add_argument("--text-only", action="store_true", help="Review only an issue draft")
     parser.add_argument(
         "--staged", action="store_true", help="Check index plus outgoing history"
@@ -283,7 +323,13 @@ def main(argv=None):
         help="Require exactly these changed paths (repeat per repository-relative path)",
     )
     args = parser.parse_args(argv)
-    patch_options = args.staged or args.tree is not None or args.expect_path is not None
+    patch_options = (
+        args.staged
+        or args.tree is not None
+        or args.expect_path is not None
+        or args.message_file is not None
+        or args.message_sha256 is not None
+    )
     if args.guidance:
         if not args.repo or not args.base:
             parser.error("Supply --repo and --base to list guidance")
@@ -302,6 +348,10 @@ def main(argv=None):
             parser.error("--text-only does not accept Git options")
     elif not args.repo or not args.base:
         parser.error("Supply --repo and --base for a Git review")
+    elif args.message_file and not args.staged:
+        parser.error("--message-file requires --staged")
+    elif args.staged and args.message_sha256 is not None and not args.message_file:
+        parser.error("--staged needs --message-file to check --message-sha256")
     try:
         if args.guidance:
             return list_guidance(args.repo, args.base)
