@@ -38,21 +38,37 @@ Supply only the exact necessary evidence to an authorized independent reviewer.
 If a real secret is found, stop publication, prevent further disclosure and arrange remediation through the appropriate private channel.
 Deleting it in a later commit does not remove it from history.
 
-The optional local helper summarizes paths by count, flags common hazards and prints the candidate tree ID.
-Run it from a trusted environment, using the actual upstream base and the path to the proposed body.
-A successful scan still needs a human or agent review of every outgoing artifact.
+The local helper checks common hazards without printing the matching text.
+Prepare a private UTF-8 title file and Markdown body outside the checkout.
+Keep the title on one line.
+The helper ignores a single final LF or CRLF in the title file and keeps every byte of the body.
+Run it from a trusted location with the actual upstream commit.
 
 ```sh
-python <skill>/scripts/preflight.py --repo <checkout> --base <base-sha> --staged --body <draft.md>
-python <skill>/scripts/preflight.py --repo <checkout> --base <base-sha> --tree <reviewed-tree> --body <draft.md>
+python <skill>/scripts/preflight.py --repo <checkout> --base <base-sha> --staged --title-file <title.txt> --body <draft.md>
+python <skill>/scripts/preflight.py --repo <checkout> --base <base-sha> --tree <reviewed-tree> --title-file <title.txt> --body <draft.md> --draft-sha256 <reviewed-digest>
 ```
 
 The first command checks the index and prior branch changes.
 For a pending merge of upstream into the PR branch, set `--base` to the exact incoming commit.
 The helper compares the resolution to that parent so unrelated upstream changes stay out of the proposed diff.
-A different or additional incoming parent requires a separate review and stops this check.
-The second checks the committed result before pushing.
-Compare the displayed body digest as well as the tree, and repeat the review if the draft changed.
+A different or additional incoming parent stops this check.
+
+Have the reviewer read the actual files, diff and outgoing metadata.
+Save the reviewed `Tree` and `Draft SHA256` from the first run.
+The second command checks the commit and exact title and body against those values before pushing.
+Compare the actual outgoing payload with the reviewed text again before sending.
+Any change requires a fresh review.
+Without a title file, the older body-only check cannot verify a complete draft.
+
+For an authorized issue report, check the text separately.
+Repeat with the reviewed `--draft-sha256` before filing.
+This mode rejects Git options so it cannot silently skip a requested patch check.
+
+```sh
+python <skill>/scripts/preflight.py --text-only --title-file <title.txt> --body <issue.md>
+```
+
 An exit code of 0 means no configured pattern was found.
 An exit code of 1 means review the reported categories, including expected merge commits or media.
 An exit code of 2 means verification was incomplete.

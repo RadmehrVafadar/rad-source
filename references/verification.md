@@ -1,12 +1,31 @@
 # Produce evidence a maintainer can check
 
+## Before installing or running anything
+
+1. Read the pinned source first.
+   Inspect install hooks, inherited build targets, generators, test setup and plugins.
+   Check the URLs and versions they resolve, including downloads outside the package manager.
+   One build tried to fetch a generator even when package restore was disabled.
+2. Prefer known tools and verified cached packages.
+   For missing dependencies, separate download from execution where possible.
+   Check publisher, origin and integrity against a trusted lockfile or release before enabling scripts.
+   Local checksums alone cannot establish provenance.
+3. Use disposable storage, synthetic fixtures and a clean environment without credentials.
+   Protect existing work and keep diagnostics and caches outside the patch.
+   For untrusted code use an isolated environment without host secrets, writable personal mounts or a host control socket.
+   Disable external networking there when the tests permit it.
+   A proxy setting or an offline package manager cannot contain arbitrary test code.
+4. When independent security review is requested, have the reviewer check the inputs and plan before installation and execution.
+   Recheck new dependencies, unexpected downloads, extra build steps or changes to the isolation boundary.
+   Stop a suspect step and preserve minimal redacted evidence.
+   Continue safe independent work while investigating.
+
 ## Make the failure observable
 
 Pin the target commit, runtime, dependency versions, input and command.
-Use an isolated checkout or a trusted sandbox, synthetic fixtures and the least access required.
-Read build, install and test hooks before running code from an unfamiliar repository.
-Protect the contributor's uncommitted work.
-Keep diagnostics, downloads, credentials, personal paths and long logs outside the patch.
+Verify which tests actually ran from fresh reports.
+A build once overrode a single-test selector and ran a suite that opened sockets.
+When narrowing a selector in a disposable copy, keep it identical for both runs and leave it out of the patch.
 
 Start at the public API or actual user workflow.
 Write the regression test first and run it against unchanged production code.

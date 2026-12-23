@@ -8,7 +8,8 @@ Try asking your agent to `Use $rad-source to find one reproducible Python bug in
 
 - Finds reports in issue trackers and user communities, then checks for competing work.
 - Turns bug reports into failing tests and demos reviewers can verify.
-- Checks project rules, outgoing changes and contributor permissions before publication.
+- Reviews dependencies and build steps before running unfamiliar code.
+- Checks project rules, contributor permissions and the exact patch, title and body before publication.
 - Separates code failures from maintainer approvals and infrastructure problems.
 - Keeps a private, phone-readable PR tracker that travels with you.
 

@@ -77,7 +77,10 @@ def changes(repo, base, tree, where, findings):
             findings[f"{where}: sensitive filename"] += 1
         if MEDIA.search(path):
             findings[f"{where}: inspect asset and metadata"] += 1
-    patch = git(repo, *args, "--no-color", "--unified=0", base, tree, "--")
+    # A real addition can start with "++ b/" and look like a file header.
+    patch = git(
+        repo, *args, "--no-color", "--unified=0", "--output-indicator-new=>", base, tree, "--"
+    )
     additions = []
     for line in patch.splitlines():
         if line.startswith((b"Binary files ", b"GIT binary patch")):
@@ -91,7 +94,7 @@ def changes(repo, base, tree, where, findings):
             )
         ):
             findings[f"{where}: symlink or submodule"] += 1
-        if line.startswith(b"+") and not line.startswith(b"+++ b/"):
+        if line.startswith(b">"):
             additions.append(line[1:])
     scan(b"\n".join(additions), where, findings)
     return len(names)
@@ -110,7 +113,41 @@ def staged_merge(repo, target):
     return True
 
 
-def inspect(args):
+def review_draft(args, findings):
+    draft = args.body.read_bytes()
+    if not draft.strip() or b"\0" in draft:
+        raise CheckError("Use a nonempty UTF-8 body.")
+    try:
+        draft.decode("utf-8")
+    except UnicodeError:
+        raise CheckError("Use a UTF-8 body.") from None
+    scan(draft, "body", findings)
+    print(f"Body SHA256 {hashlib.sha256(draft).hexdigest()}")
+    if not args.title_file:
+        if args.draft_sha256 is not None or args.text_only:
+            raise CheckError("This check requires a title file.")
+        print("Body only, title unchecked.")
+        return
+
+    raw = args.title_file.read_bytes()
+    title = raw.removesuffix(b"\r\n") if raw.endswith(b"\r\n") else raw.removesuffix(b"\n")
+    try:
+        line = title.decode("utf-8")
+    except UnicodeError:
+        raise CheckError("Use a UTF-8 title.") from None
+    if not line.strip() or "\0" in line or "".join(line.splitlines()) != line:
+        raise CheckError("Use one nonempty title line.")
+    scan(title, "title", findings)
+    digest = hashlib.sha256(b"rad-source-draft-v1\0" + title + b"\0" + draft).hexdigest()
+    if args.draft_sha256 is not None:
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", args.draft_sha256):
+            raise CheckError("Expected 64 hexadecimal digits for the reviewed draft.")
+        if args.draft_sha256.lower() != digest:
+            raise CheckError("Draft differs from the reviewed title or body.")
+    print(f"Draft SHA256 {digest}")
+
+
+def review_git(args, findings):
     repo = args.repo
     head, target = resolve(repo, "HEAD"), resolve(repo, args.base)
     base = git(repo, "merge-base", head, target).strip().decode()
@@ -119,20 +156,11 @@ def inspect(args):
         .strip()
         .decode()
     )
-    if args.tree and tree != args.tree:
+    if args.tree is not None and tree != args.tree:
         raise CheckError("Tree differs from the reviewed tree. Recheck before publishing.")
-    draft = args.body.read_bytes()
-    if not draft.strip() or b"\0" in draft:
-        raise CheckError("Use a nonempty UTF-8 PR body.")
-    try:
-        draft.decode("utf-8")
-    except UnicodeError:
-        raise CheckError("Use a UTF-8 PR body.") from None
-    findings = Counter()
     if args.staged and staged_merge(repo, target):
         base = target
         findings["pending: inspect merge parents"] += 1
-    scan(draft, "body", findings)
     count = changes(repo, base, tree, "patch", findings)
     if not count:
         raise CheckError("The candidate has no changes from the common base.")
@@ -169,27 +197,37 @@ def inspect(args):
             findings["checkout: tracked changes outside the commit"] += 1
     untracked = git(repo, "ls-files", "--others", "--exclude-standard", "-z").count(b"\0")
     print(f"Upstream {target}\nPatch base {base}\nHead {head}\nTree {tree}")
-    print(f"Body SHA256 {hashlib.sha256(draft).hexdigest()}")
     print(
         f"{count} changed files, {len(revs)} outgoing commits, {untracked} untracked files excluded."
     )
+
+
+def inspect(args):
+    findings = Counter()
+    review_draft(args, findings)
+    if args.text_only:
+        print("No Git changes checked.")
+    else:
+        review_git(args, findings)
     for finding, n in sorted(findings.items()):
         print(f"REVIEW {finding} ({n})")
-    print(
-        "Inspect the diff, full history, author, committer, text, links and assets independently."
-    )
+    if args.text_only:
+        print("Inspect the issue text, links and assets independently.")
+    else:
+        print(
+            "Inspect the diff, full history, author, committer, text, links and assets independently."
+        )
     return 1 if findings else 0
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", required=True, type=Path, help="Trusted Git checkout")
-    parser.add_argument(
-        "--base", required=True, help="Fetched upstream revision, preferably a full SHA"
-    )
-    parser.add_argument(
-        "--body", required=True, type=Path, help="Local proposed PR description"
-    )
+    parser.add_argument("--repo", type=Path, help="Trusted Git checkout")
+    parser.add_argument("--base", help="Fetched upstream revision, preferably a full SHA")
+    parser.add_argument("--body", required=True, type=Path, help="Local Markdown draft")
+    parser.add_argument("--title-file", type=Path, help="File with one UTF-8 title line")
+    parser.add_argument("--draft-sha256", help="Check the previously reviewed title and body")
+    parser.add_argument("--text-only", action="store_true", help="Review only an issue draft")
     parser.add_argument(
         "--staged", action="store_true", help="Check index plus outgoing history"
     )
@@ -197,6 +235,11 @@ def main(argv=None):
         "--tree", help="Fail if the candidate differs from this reviewed Git tree"
     )
     args = parser.parse_args(argv)
+    if args.text_only:
+        if args.repo or args.base is not None or args.staged or args.tree is not None:
+            parser.error("--text-only does not accept Git options")
+    elif not args.repo or not args.base:
+        parser.error("Supply --repo and --base for a Git review")
     try:
         return inspect(args)
     except (CheckError, OSError) as exc:

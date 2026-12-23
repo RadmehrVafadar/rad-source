@@ -45,7 +45,8 @@ Never import another contributor's approvals or personal details from examples.
 
 1. Record a one-sentence case for the change, a source, the tested base and the closest competing work.
    Pass on obsolete, claimed, policy-blocked, or already solved cases unless there is a distinct demonstrable gap.
-2. Capture the failing behavior before editing production code.
+2. Review [build inputs and isolation](references/verification.md#before-installing-or-running-anything) before installing dependencies or executing project code.
+   Capture the failing behavior before editing production code.
    Keep the regression test and prepare a short before/after example that a reviewer can understand without running a build.
 3. Check the exact diff, author, PR body, screenshots, links, license language and required AI disclosure.
    Ask an independent reviewer when requested and available.

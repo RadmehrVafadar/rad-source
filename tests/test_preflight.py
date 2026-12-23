@@ -56,6 +56,7 @@ class PreflightTests(unittest.TestCase):
     def test_reviewed_tree_matches_head(self):
         tree = self.git("write-tree")
         self.assertIn(tree, self.check("--staged"))
+        self.assertIn("Tree differs", self.check("--staged", "--tree", "", expected=2))
         self.git("commit", "-qm", "Fix behavior")
         self.assertIn(tree, self.check("--tree", tree))
         self.stage("file.txt", "different\n")
@@ -84,6 +85,56 @@ class PreflightTests(unittest.TestCase):
         self.assertIn("2 changed files", final)
         self.assertNotIn("access token", final)
 
+    def test_title_and_body_are_bound_to_the_same_review(self):
+        title = self.body.with_name("title.txt")
+        title.write_bytes("Préserver les champs".encode() + b"\r\n")
+        draft = self.body.read_bytes()
+        args = ("--staged", "--title-file", str(title))
+        out = self.check(*args)
+        digest = out.split("Draft SHA256 ")[1].splitlines()[0]
+        self.assertEqual(len(digest), 64)
+        self.assertIn("Body SHA256", out)
+        reviewed = (*args, "--draft-sha256", digest)
+        title.write_bytes(title.read_bytes().removesuffix(b"\r\n"))
+        self.check(*reviewed)
+
+        self.body.write_bytes(draft.replace(b"\n", b"\r\n"))
+        self.assertIn("Draft differs", self.check(*reviewed, expected=2))
+        self.body.write_bytes(draft)
+        title.write_bytes(b"A different title\n")
+        self.assertIn("Draft differs", self.check(*reviewed, expected=2))
+        self.assertIn("title unchecked", self.check("--staged"))
+        self.check("--staged", "--draft-sha256", digest, expected=2)
+        self.check(*args, "--draft-sha256", "z" * 64, expected=2)
+
+    def test_title_diagnostics_never_quote_the_input(self):
+        title = self.body.with_name("title.txt")
+        args = ("--staged", "--title-file", str(title))
+        for data in (b" ", b"two\nlines", b"two\rparts", b"NUL\x00", b"title\n\n", b"\xff"):
+            title.write_bytes(data)
+            self.assertIn("title", self.check(*args, expected=2))
+        title.write_text("Authorization: Bearer " + "privateperson", encoding="utf-8")
+        out = self.check(*args, expected=1)
+        self.assertIn("REVIEW title: authorization header", out)
+        self.assertNotIn("privateperson", out)
+
+    def test_text_only_review_has_no_implicit_git_target(self):
+        title = self.body.with_name("title.txt")
+        title.write_text("Explain a defect", encoding="utf-8")
+        args = ["--text-only", "--title-file", str(title)]
+        result = subprocess.run(
+            [sys.executable, "-B", str(SCRIPT), "--body", str(self.body), *args],
+            cwd=self.body.parent,
+            capture_output=True,
+            env=self.env,
+            text=True,
+            check=True,
+        )
+        self.assertIn("Draft SHA256", result.stdout)
+        self.assertIn("No Git changes checked", result.stdout)
+        self.check(*args, expected=2)
+        self.check(*args, "--tree", self.git("write-tree"), expected=2)
+
     def test_public_profile_link_is_not_a_home_directory(self):
         self.body.write_text(
             "[Source](https://example.org/users/123/author)\n", encoding="utf-8"
@@ -104,6 +155,12 @@ class PreflightTests(unittest.TestCase):
                 out = self.check("--staged", expected=1)
                 self.assertNotIn("privateperson", out)
                 self.assertIn("REVIEW body", out)
+
+    def test_added_text_that_resembles_a_file_header_is_still_checked(self):
+        self.stage("note.txt", "++ b/example?sig=" + "privateperson\n")
+        out = self.check("--staged", expected=1)
+        self.assertIn("REVIEW patch: signed URL", out)
+        self.assertNotIn("privateperson", out)
 
     def test_sensitive_filename_is_not_echoed(self):
         self.stage(".env.secret", "dummy\n")
