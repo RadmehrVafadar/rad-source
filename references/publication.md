@@ -110,6 +110,8 @@ No unsolicited pings, mass comments, engagement tactics, social posts or automat
 ## Publish once
 
 1. Confirm the exact upstream repository, fork owner, base and intended head, review status, draft setting, competing work and permissions.
+   Check the project’s requested target even when the host preselects its default branch.
+   If those branches differ, compare the affected code and run the regression on the requested target.
    Use the host's designated forge tools when present.
    Check for an existing PR from the same branch before creating one.
 2. For an existing PR, compare the live head with the reviewed predecessor and fetch intervening work.

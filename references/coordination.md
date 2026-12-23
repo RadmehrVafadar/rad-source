@@ -31,6 +31,20 @@ Public before/after example
 Side effects already performed and remaining blockers
 ```
 
+## Share the request budget
+
+Have one coordinator run searches for all workers using the same account.
+Keep a short list of queries, results, timestamps and pinned commits so the next worker can start from existing evidence.
+Use one scoped search at a time, then read the closest matches.
+Refresh issue activity, competing work and the target branch just before publishing.
+
+If GitHub reports a secondary rate limit, pause requests across the team and finish local work.
+Follow `Retry-After` when provided and wait for the reset time if the remaining quota is zero.
+Without either signal, wait at least a minute and respect any longer delay in the message.
+Resume with one needed request, increase the delay after another limit and stop after repeated errors.
+Changing tools or workers does not clear the limit.
+See [GitHub's rate limit guidance](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit).
+
 ## Control scope and cost
 
 Record which limit the user means, starting reading, scope of the meter, reset window and stop rule.

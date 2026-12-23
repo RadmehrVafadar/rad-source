@@ -24,6 +24,9 @@
 
 Pin the target commit, runtime, dependency versions, input and command.
 Verify which tests actually ran from fresh reports.
+Copying an older source file over a newer build can leave the executable unchanged.
+When switching between a baseline and a fix, use separate output directories or a clean rebuild.
+Confirm the test runner loaded the expected artifact, especially when a test unexpectedly passes on both versions.
 A build once overrode a single-test selector and ran a suite that opened sockets.
 When narrowing a selector in a disposable copy, keep it identical for both runs and leave it out of the patch.
 
